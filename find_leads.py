@@ -458,7 +458,7 @@ STRICT_AGENCY_PHRASES = [
     "staffing agency", "staffing firm", "staffing company", "staffing partner", "recruitment agency",
     "recruiting agency", "recruiting firm", "recruitment firm", "talent agency", "placement agency",
     "talent acquisition partner", "client is seeking", "client is looking",
-    "on behalf of", "contract-to-hire", "contract to hire", "outsourcing company", "bpo",
+    "contract-to-hire", "contract to hire", "outsourcing company", "bpo",
     "we connect talent", "we place candidates", "hiring on behalf", "virtual assistant agency",
     "remote staffing", "offshore staffing", "we are a staffing", "we are a recruiting",
 ]
@@ -563,6 +563,9 @@ LOCATION_LOCK_PATTERNS = [
     re.compile(r"\b(?:remote|work from home|wfh)\W{1,3}" + _PLACES + r"[\s-]*only\b", re.I),
     re.compile(r"\b[Mm]ust\s+(?:be\s+)?(?:a\s+)?(?:US|U\.S\.|UK|Canadian|American|German|Australian)\s+(?:citizen|resident)"),
     re.compile(r"\bcandidates?\s+(?:must|need to|should)\s+(?:be\s+)?(?:located|based|residing)\s+in\b", re.I),
+    # from 30 Nov: "Currently reside in the United States", "Must currently reside and be authorized to work in the US"
+    re.compile(r"\bcurrently (?:reside|live|living|residing|located|based) in (?:the )?" + _PLACES, re.I),
+    re.compile(r"\bmust (?:currently )?(?:reside|live) and be (?:legally )?authori[sz]ed to work in\b", re.I),
 ]
 
 # Only CLEAR office requirements count (not "on-site training" or "in-person retreat")
@@ -588,11 +591,13 @@ WORLDWIDE_RE = re.compile(r"work from anywhere|anywhere in the world|worldwide|w
 HARD_LOCAL_RE = re.compile(r"american accent|native (?:us|u\.s\.|american) english|us english accent|"
                            r"\bw-?2 (?:only|employee|employment|position|role)\b|"
                            r"must be (?:a )?(?:u\.?s\.?|united states|us) citizen|"
-                           r"(?:u\.?s\.?|us) citizenship (?:is )?required|security clearance|"
+                           r"(?:u\.?s\.?|us) citizenship (?:is )?required|security\s+clearance|\bactive cac\b|"
                            r"must (?:live|reside|be located|be based) (?:in|within|near)|local (?:candidates|applicants) only|"
                            r"must hold an? (?:active |valid )?(?:insurance|real estate|nursing|cpa|state) licen[sc]e|"
                            r"relocat\w*[^.]{0,50}\b(?:expected|required|mandatory|necessary)|(?:expected|required|must|need) to relocate|"
                            r"\b(?:willing|able)(?: and (?:willing|able))? to relocate\b|\b(?:[1-9]|1[0-2])[- ]week contract\b|"
+                           r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[- ]weeks?(?:,? freelance)? contract\b|"
+                           r"\bcontract\s*:\s*(?:[1-9]|1[0-2]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[- ]weeks?\b|"
                            r"location:\s*[^.\n]{0,40}\(\s*required\s*\)|"
                            r"\bremote (?:with)?in (?:the state of )?(?:california|texas|florida|new york|ontario|quebec|alberta|"
                            r"british columbia|washington|illinois|georgia|colorado|arizona|ohio|pennsylvania|virginia|"
@@ -619,13 +624,25 @@ STATE_LOCK_RE = re.compile(r"\b(?:open to|only|accepting|considering) (?:candida
 NOT_A_HIRE_TITLE_RE = re.compile(r"commission|\bprovision\b|training provided|co-?founder|\bequity\b|\bpartner\b(?! (?:success|marketing|manager|"
                                  r"relations|account))|paid (?:data )?task|data task|representative needed|\bcloser\b|"
                                  r"high[- ]ticket|financial (?:professional|advisor|representative)|insurance (?:agent|producer)|"
-                                 r"no licen[sc]e|licen[sc]e to start",
+                                 r"no licen[sc]e|licen[sc]e to start|(?:business|income|career) opportunity|^apply now\b|scholarships?",
                                  re.I)
 NOT_A_HIRE_DESC_RE = re.compile(r"commission[- ]only|commission[- ]based|100% commission|straight commission|"
                                 r"equity[- ]only|unpaid|no base (?:pay|salary)|uncapped commission|independent business opportunity|"
                                 r"self[- ]employed[^.\n]{0,40}(?:opportunity|commission|business owner)|provisionsbasis|100 ?% provision|"
                                 r"reine[rn]? provision|uncapped (?:earning|income)|(?:life|health|life & health|insurance) (?:& health )?"
-                                r"insurance licen[sc]e|around your studies|one[- ]call close|elite closer|protection plans", re.I)
+                                r"insurance licen[sc]e|around your studies|one[- ]call close|elite closer|protection plans|"
+                                r"uncapped (?:bonus|bonuses|expandability)|proven online business|online business solutions|"
+                                r"business development opportunity|\bindependent role\b|personal and professional development sector|"
+                                r"relationship[- ]based business|\bwhile studying\b|looking for [^.\n]{0,40}\bstudents\b|"
+                                r"\bstudents only\b|\bcontributors pitch\b|under (?:their|your) own byline|build a real portfolio", re.I)
+# From 30 Nov: recruiters and staffing firms that don't say "agency"
+RECRUITER_DESC_RE = re.compile(
+    r"\bwe(?:'re| are) recruiting (?:an?|for)\b[^.\n]{0,90}?\bfor (?:an?|one of)\b|\b(?:this )?role is recruited by\b|"
+    r"\brecruited by\b|\bnearshore (?:it |tech |engineering |software |development )?(?:teams?|talent|staffing|developers)\b|"
+    r"\bstaff augmentation\b|\bfreelance contractor with\b|"
+    r"\b(?:ea|executive assistant|assistant|va|bookkeeper|developer)s? to support (?:the |an? )?[\w -]{0,40}\bat an? "
+    r"[\w -]{0,30}(?:fund|firm|company|client|startup|business|agency)\b|\bfractional (?:eas?|executive assistants?)\b", re.I)
+IT_INDUSTRY_RE = re.compile(r"it services|it consulting|information technology & services|information technology and services", re.I)
 # IT services firms that resell staff to their clients
 IT_STAFFING_NAME_RE = re.compile(r"\b(?:it solutions|infotech|info tech|technologies|tech solutions|softech|softsol|"
                                  r"technology solutions|"
@@ -651,7 +668,9 @@ HARD_LOCAL_TITLE_RE = re.compile(r"american accent|\bw-?2\b|\benterprise\b|\breg
                                  r"top secret|\bts/sci\b|security cleared|\bclearance\b|\btutors?\b|\btutoring\b|research contributor|desktop support|"
                                  r"\bai research(?! (?:engineer|scientist))|research consultant|\bai\b[^|]{0,40}\b(?:evaluator|rater)\b|"
                                  r"interpreter|translator|\bbilingual\b|\bplc\b|\bscada\b|industrial controls|controls (?:engineer|technician)|"
-                                 r"drone (?:operator|pilot)|insurance broker|\bactors?\b|\bactress(?:es)?\b|\bfield service\b|\bplumbers?\b|\belectricians?\b|\bhvac tech|\bcarpenters?\b|\bwelders?\b|"
+                                 r"drone (?:operator|pilot)|insurance broker|unit trust|financial planner|travel (?:consultant|agent|advisor)|"
+                                 r"cruise (?:consultant|specialist|expert)|\btraders?\b|real estate agent|\brealtors?\b|estate agent|"
+                                 r"letting agent|legal executive|\bsolicitors?\b|\bbarristers?\b|conveyancer|\bcac\b|\bactors?\b|\bactress(?:es)?\b|\bfield service\b|\bplumbers?\b|\belectricians?\b|\bhvac tech|\bcarpenters?\b|\bwelders?\b|"
                                  r"\bmechanics?\b|\broofers?\b|\breporters?\b|\bjournalists?\b|\bcorrespondents?\b", re.I)
 # AI gig marketplaces (named in the post) and "contributor" gigs: not real hires
 AI_GIG_DESC_RE = re.compile(r"\b(?:mercor|outlier ?ai|outlier\.ai|alignerr|micro1|dataannotation|data annotation tech|remotasks|"
@@ -670,7 +689,7 @@ JUNK_TITLE_RE = re.compile(r"no experience (?:needed|required|necessary)|vacatio
                            r"talent (?:network|pool|community)\b|management trainee|travel associate|let[\u2019']?s (?:connect|meet) at|meet us at|"
                            r"visit (?:us|our booth) at|career fair|job fair|hiring event|travel bookings?\b|"
                            r"data entry[^|]*(?:work from home|\bwfh\b)|build (?:a|your) schedule|schedule that works|"
-                           r"^(?:work from home|wfh) and\b", re.I)
+                           r"^(?:work from home|wfh) and\b|^apply now\b|scholarships|grants closing", re.I)
 TITLE_TAG_RE = re.compile(r"^(?:100%\s*|fully\s+)?(?:remote|online|virtual|work from home|wfh)(?:\s*\(.*\))?$|"
                           r"^entry[- ]level$|^(?:part|full)[- ]time$|^hiring (?:now|immediately)$|^immediate start$|"
                           r"^flexible (?:hours|schedule)$|^weekly pay$|^no experience.*$", re.I)
@@ -1004,6 +1023,11 @@ def is_agency(company, industry, desc, title=""):
         return True                              # VA / EA roles: direct hires only
     if IT_STAFFING_NAME_RE.search(company) and re.search(r"consultant|developer|engineer|architect", title, re.I):
         return True                              # IT services firm placing someone at its client
+    if RECRUITER_DESC_RE.search(desc):
+        return True                              # "we're recruiting X for a startup", nearshore teams, EA agencies (30 Nov)
+    if IT_INDUSTRY_RE.search(industry) and (re.search(r"programmer analyst|\brecruiter\b|recruiting", title, re.I) or
+                                            re.search(r"\bassignment\b|\bfor (?:a|our) customer\b", desc, re.I)):
+        return True                              # IT consultancy: client assignments, programmer analysts, IT recruiters
     if re.search(r"\bhire(?:d)?\b|hired|recruit|talent|staffing|\bjobs?\b|careers?\b", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", company), re.I) \
             or re.search(r"staffing|recruit", WEBSITE_OF.get(company, ""), re.I):
         return True                              # hiring / recruiting platforms ("HiredBuddy", "TalentHub")
@@ -1265,6 +1289,7 @@ _RES_COUNTRY = (r"(?:the\s+)?(?:US|U\.S\.A?\.?|USA|United States(?: of America)?
 COUNTRY_RESIDENCE_RE = re.compile(
     r"\b(?:must|should|need to|needs to|required to|candidates? must)\s+(?:currently\s+)?(?:be\s+)?(?:reside|residing|live|living|"
     r"located|based)(?:\s+and\s+(?:be\s+)?(?:legally\s+)?(?:authori[sz]ed|eligible)\s+to\s+work)?\s+(?:in|within)\s+" + _RES_COUNTRY +
+    r"|\bcurrently\s+(?:reside|live|living|residing|located|based)\s+in\s+" + _RES_COUNTRY +
     r"|\b(?:legally\s+)?(?:authori[sz]ed|eligible)\s+to\s+work\s+in\s+" + _RES_COUNTRY +
     r"|\b(?:US|U\.S\.|USA|Canada|UK|United States|United Kingdom)[\s-]*(?:based\s+)?(?:residents?|candidates?|applicants?|persons?)?"
     r"[\s-]*(?:based\s+)?only\b|\(\s*(?:US|USA|U\.S\.|Canada|UK)\s*(?:only|based)\s*\)", re.I)
@@ -1317,7 +1342,7 @@ CLEAR_REMOTE_RE = re.compile(
     r"\b(?:office|onsite|on-site|hybrid) or (?:fully )?remote(?:ly)?\b|\bor (?:fully )?remote(?:ly)? (?:within|in|from|across)\b|"
     r"\b[a-z]+ or remote\b(?=[^.]{0,10}(?:full|part|$|\.|,))|"
     r"\bremote eligible\b|\bpermanent wfh\b|\b(?:fully |100% )?work[- ]from[- ]home (?:role|position|job|opportunity)\b|"
-    r"\bremote/work from home\b|\bdistributed (?:team|company|workforce)\b|\bremote,? (?:full|part)[- ]time\b|"
+    r"\bremote/work from home\b|\bremote,? (?:full|part)[- ]time\b|"
     r"\b(?:full|part)[- ]time,? (?:and )?remote\b|\bwork remotely from\b|"
     r"\(\s*remote\s*\)|remote,? u\.s\.|\b(?:located|live|living|based|work) anywhere in\b|"
     r"\bopen to (?:fully )?remote (?:candidates|applicants|workers|hires|talent)\b|\bremote,? async\b|"
@@ -1342,7 +1367,8 @@ CLEAR_HYBRID_RE = re.compile(r"(?<!not )\bhybrid\b|"
                              r"\bin (?:the )?office \d days\b|\bwork in the office (?:\d|one|two|three)|"
                              r"\bmust be able to work in the office\b|\boffice (?:\d|one|two|three|four) days? (?:a|per) week\b|\b(?:\d|one|two|three|four) days? (?:a|per) week (?:together )?in[- ]person\b|"
                              r"\b(?:\d|one|two|three|four) days? (?:a|per) week together\b|\bspend(?:ing)? (?:some |regular )?time in (?:the|our) office\b|"
-                             r"\boffice attendance (?:is )?(?:required|expected)\b|\bin[- ]office,? \w+ (?:through|to|-) \w+day", re.I)
+                             r"\boffice attendance (?:is )?(?:required|expected)\b|"
+                             r"\b(?:with|and) occasional in[- ]person (?:tasks|work|duties|errands|days|shifts)\b|\bin[- ]office,? \w+ (?:through|to|-) \w+day", re.I)
 
 
 # A direct statement that the job is on-site ("This is a full-time, on-site role located in Toronto")
@@ -1434,6 +1460,32 @@ TITLE_CITY_RE = re.compile(r"\([^)]*,\s*[A-Z]{2}\)|\b(?:nyc|new york city|los an
 PAGE_TAG_CACHE = {}
 PAGE_STATS = {"tries": 0, "found": 0, "status": {}}
 PAGE_GIVE_UP_AFTER = 15          # if the first 15 pages show no tag, LinkedIn is hiding it: stop trying today
+
+
+DESC_STATS = {"missing": 0, "refetched": 0}
+DESC_REFETCH_MAX = 60                # most re-fetches per search job (keeps the run time in check)
+
+
+def li_description(job_id):
+    """The job text from LinkedIn's public job card, when JobSpy returned none (LinkedIn was busy). '' if still missing."""
+    if not job_id or not str(job_id).isdigit() or DESC_STATS["missing"] > DESC_REFETCH_MAX:
+        return ""
+    for attempt in range(3):
+        try:
+            r = requests.get(f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{job_id}", headers=UA, timeout=20)
+            if r.status_code == 200:
+                m = re.search(r'show-more-less-html__markup[^>]*>(.*?)</div>', r.text, re.S)
+                body = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(1))).strip() if m else ""
+                body = body.replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", '"')
+                if body:
+                    DESC_STATS["refetched"] += 1
+                return body
+            if r.status_code != 429:
+                return ""
+        except Exception:
+            pass
+        time.sleep(15 * (attempt + 1))                # LinkedIn busy: wait, then try again
+    return ""
 
 
 def page_workplace(job_id):
@@ -2255,6 +2307,28 @@ def reddit_ghl():
     return pd.DataFrame(rows) if rows else None
 
 
+# ---------- Message 1-4 for the Leads tab (from 30 Nov), written exactly like the Outreach tab ----------
+_OUTREACH = None
+
+
+def lead_messages(lead):
+    """Connection note, DM after accept, follow-up 1, follow-up 2: the same wording the Outreach tab uses
+    (Version B when the post names 2 skills, else Version A). On-site / hybrid posts: the DM asks about a remote hire.
+    If anything goes wrong, the connection note alone is kept (never stops the run)."""
+    global _OUTREACH
+    try:
+        if _OUTREACH is None:
+            import outreach as _o
+            _OUTREACH = _o
+        msgs = list(_OUTREACH.li_sequence(lead, ""))
+        if lead.get("work_type") in ("On-site", "Hybrid") and len(msgs) > 1:
+            msgs[1] = _OUTREACH.onsite_dm(lead, "")
+        return (msgs + ["", "", "", ""])[:4]
+    except Exception as e:
+        print("Messages for the Leads tab skipped:", e)
+        return [lead.get("note", ""), "", "", ""]
+
+
 def main():
     found = {}
     checked, ex_agency, ex_big, ex_lang, ex_incomplete, ex_loc = set(), set(), set(), set(), set(), set()
@@ -2322,6 +2396,14 @@ def main():
                             continue                                     # HighLevel's own job ads (far too big)
                         checked.add(key)
                         desc = text(row.get("description"))
+                        no_desc = False
+                        if on_li_site(row) and len(desc.strip()) < 100:     # from 30 Nov: LinkedIn sent no job text
+                            DESC_STATS["missing"] += 1
+                            desc = li_description(job_id_of(row)) or desc
+                            no_desc = len(desc.strip()) < 100           # still none: never pitched blind
+                        if re.search(r"intern", text(row.get("job_type")), re.I):
+                            ex_role.add(key)
+                            continue                                     # internships (employment type)
                         industry = text(row.get("company_industry"))
 
                         rd_row = text(row.get("site")) == "reddit"
@@ -2478,6 +2560,8 @@ def main():
                             wt_confirmed.add(key)
                         wtype = decide_work(row, title, desc, page_tag,
                                             remote_pass or job_id_of(row) in REMOTE_FILTER_IDS)
+                        if no_desc and wtype == "Remote":
+                            wtype = "Not confirmed"              # no job text to check: never pitched (30 Nov)
                         companies_today.add(co_key)
                         reddit_kept += 1 if rd_row else 0
                         found[key] = {
@@ -2514,6 +2598,7 @@ def main():
                             "people": PEOPLE_CACHE.get(company_url.rstrip("/"), []),
                             "desc": desc[:2500],     # for her account's AI drafting only (never sent to the Sheet)
                         }
+                        found[key]["messages"] = lead_messages(found[key])   # Message 1-4 on the Leads tab
 
     if not ran:
         print("This category or region is switched off. Nothing to do.")
@@ -2531,6 +2616,7 @@ def main():
     print(f"\nChecked {len(checked)} | agencies {len(ex_agency)} | big {len(ex_big)} | "
           f"non-English {len(ex_lang)} | location-locked {len(ex_loc)} | incomplete {len(ex_incomplete)} | "
           f"senior {len(ex_senior)} | wrong role {len(ex_role)} | "
+          f"job text missing {DESC_STATS['missing']} (re-fetched {DESC_STATS['refetched']}) | "
           f"work type read from LinkedIn {len(wt_confirmed)}/{len(wt_checked)} "
           f"(page answers {PAGE_STATS['status']}) | "
           f"matches {len(leads)}")
