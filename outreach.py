@@ -189,7 +189,7 @@ SKIPPED = []
 
 
 def note_skip(l, reason):
-    if l.get("work_type") == "Remote" and len(SKIPPED) < 200:
+    if l.get("work_type") == "Remote" and len(SKIPPED) < 400:
         SKIPPED.append({"reason": reason, "title": l.get("title", ""), "company": l.get("company", ""),
                         "url": l.get("url", ""), "category": l.get("category", ""), "size": l.get("size", ""),
                         "source": l.get("source", "LinkedIn")})
@@ -1133,7 +1133,11 @@ BAD_LOCAL = ["noreply", "no-reply", "donotreply", "privacy", "legal", "abuse", "
              "yourname", "press", "media", "dmca", "security", "compliance", "gdpr",
              "enroll", "admission", "orders", "booking", "reservation", "donate", "donation", "membership",
              "members", "events", "bug", "training", "learning", "course", "academy",
-             "shareholder", "investor", "affiliate", "partners", "alumni"]
+             "shareholder", "investor", "affiliate", "partners", "alumni", "claims", "collab", "influencer", "creator"]
+# Office-location inboxes (dubai@, london@ ...) belong to another office, not the hiring team (from 30 Nov)
+PLACE_LOCAL_RE = re.compile(r"^(?:dubai|uae|london|uk|nyc|newyork|ny|la|sf|toronto|vancouver|sydney|melbourne|brisbane|perth|"
+                            r"auckland|singapore|sg|paris|berlin|amsterdam|madrid|lisbon|dublin|manila|india|apac|emea|europe|"
+                            r"us|usa|canada|australia|asia|mena|ksa|riyadh|doha|karachi|lahore|mumbai|delhi|bangalore)$", re.I)
 BAD_LOCAL_EXACT = {"care", "customercare", "customer.care", "customer-care", "ads", "advertising"}   # exact only, so careers@ still works
 BAD_DOMAIN = [".edu", "example.com", "domain.com", "sentry", "wixpress", "godaddy", "squarespace", "wordpress",
               "email.com", "yourdomain", "company.com", "mysite", "schema.org", "w3.org"]
@@ -1186,7 +1190,7 @@ def find_email(website):
     for e in found:
         local, _, dom = e.partition("@")
         if any(b in local for b in BAD_LOCAL) or local in BAD_LOCAL_EXACT or any(b in dom for b in BAD_DOMAIN) \
-                or re.search(r"staffing|recruit|talent", dom):
+                or re.search(r"staffing|recruit|talent", dom) or PLACE_LOCAL_RE.match(local):
             continue
         if re.search(r"\.(png|jpe?g|gif|svg|webp|css|js)$", e) or len(local) > 40:
             continue
@@ -1232,7 +1236,7 @@ def desc_email(desc, company, website=""):
         local, _, dom = e.partition("@")
         if FREE_MAIL_RE.search(dom) or JOB_SITE_DOMAIN_RE.search(dom) or any(b in dom for b in BAD_DOMAIN):
             continue
-        if any(b in local for b in BAD_LOCAL) or local in BAD_LOCAL_EXACT or len(local) > 40:
+        if any(b in local for b in BAD_LOCAL) or local in BAD_LOCAL_EXACT or len(local) > 40 or PLACE_LOCAL_RE.match(local):
             continue
         head = re.split(r"[._-]", local)[0]
         if any(w in local for w in SKIP_LOCAL_WORDS) and not any(local.startswith(h) for h in HIRING_LOCAL):
@@ -1360,7 +1364,7 @@ def industry_of(lead):
     desc = str(lead.get("desc") or "")[:2500]
     for phrase, rx in INDUSTRY_RX:
         hits = list(rx.finditer(desc))
-        if len(hits) >= 3 or any(IS_A_RX.search(desc[max(0, m.start() - 60):m.start()]) and
+        if any(IS_A_RX.search(desc[max(0, m.start() - 60):m.start()]) and
                                  not re.search(r"client|customer|partner|serv(?:e|ing)|help(?:ing)?|work(?:ing)? with",
                                                desc[max(0, m.start() - 60):m.start()], re.I) for m in hits):
             return phrase
@@ -1731,7 +1735,8 @@ def main():
     rows = up_rows + sh_rows + rows                      # Upwork (GHL), SimplyHired (GHL), then LinkedIn
     for i, r in enumerate(rows):
         r["rank"] = i + 1
-    print("Sheet response:", post({"action": "outreach_add", "rows": rows, "skipped": SKIPPED,
+    lead_notes = [{"url": x["url"], "reason": x["reason"]} for x in SKIPPED if x.get("url")]   # Notes column (30 Nov)
+    print("Sheet response:", post({"action": "outreach_add", "rows": rows, "skipped": SKIPPED, "lead_notes": lead_notes,
                                    "eligible": len(ranked), "found": len(found), "contacted": contacted_before,
                                    "emails": emailed,
                                    "upwork": f'{UPWORK_STATS["checked"]} checked · {UPWORK_STATS.get("no_name", 0)} no name · '
