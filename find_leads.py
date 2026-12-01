@@ -432,7 +432,7 @@ AGENCY_BLOCKLIST = [
     "belay", "boldly", "wing assistant", "prialto", "time etc", "virtual staff finder",
     "hire overseas", "remote staff", "outsource", "upwork", "fiverr",
     "teleperformance", "concentrix", "alorica", "ttec", "sitel", "foundever",
-    "hays", "reed", "michael page", "page group", "talution", "presales collective", "people force",
+    "hays", "reed", "michael page", "page group", "talution", "presales collective", "people force", "proxify",
 ]
 AGENCY_NAME_WORDS = [
     "staffing", "recruit", "talent", "placement", "workforce", "personnel",
@@ -668,7 +668,7 @@ HARD_LOCAL_TITLE_RE = re.compile(r"american accent|\bw-?2\b|\benterprise\b|\breg
                                  r"top secret|\bts/sci\b|security cleared|\bclearance\b|\btutors?\b|\btutoring\b|research contributor|desktop support|"
                                  r"\bai research(?! (?:engineer|scientist))|research consultant|\bai\b[^|]{0,40}\b(?:evaluator|rater)\b|"
                                  r"interpreter|translator|\bbilingual\b|\bplc\b|\bscada\b|industrial controls|controls (?:engineer|technician)|"
-                                 r"drone (?:operator|pilot)|insurance broker|unit trust|financial planner|travel (?:consultant|agent|advisor)|"
+                                 r"drone (?:operator|pilot)|insurance broker|unit trust|capacity building officer|financial planner|travel (?:consultant|agent|advisor)|"
                                  r"cruise (?:consultant|specialist|expert)|\btraders?\b|real estate agent|\brealtors?\b|estate agent|"
                                  r"letting agent|legal executive|\bsolicitors?\b|\bbarristers?\b|conveyancer|\bcac\b|\bactors?\b|\bactress(?:es)?\b|\bfield service\b|\bplumbers?\b|\belectricians?\b|\bhvac tech|\bcarpenters?\b|\bwelders?\b|"
                                  r"\bmechanics?\b|\broofers?\b|\breporters?\b|\bjournalists?\b|\bcorrespondents?\b", re.I)
@@ -1176,7 +1176,8 @@ def best_category(title, category):
 
 
 OTHER_BLOCK_RE = re.compile(r"\b(account executives?|sales representatives?|sales reps?|sales associates?|"
-                            r"account manager|controller|"
+                            r"account manager|controller|sales agents?|membership sales|business develope?ment executive|"
+                            r"immigration (?:officer|consultant|adviser|advisor)|visa (?:officer|consultant)|migration agent|"
                             r"founding|business development executive|sales executive|salesperson|salespeople|"
                             r"salesm[ae]n|saleswom[ae]n|"
                             r"sales consultants?|business development managers?|sales directors?|directors? of sales|head of sales|"
@@ -1462,29 +1463,31 @@ PAGE_STATS = {"tries": 0, "found": 0, "status": {}}
 PAGE_GIVE_UP_AFTER = 15          # if the first 15 pages show no tag, LinkedIn is hiding it: stop trying today
 
 
-DESC_STATS = {"missing": 0, "refetched": 0}
-DESC_REFETCH_MAX = 60                # most re-fetches per search job (keeps the run time in check)
+DESC_STATS = {"missing": 0, "refetched": 0, "tried": 0, "busy_row": 0}
+DESC_REFETCH_MAX = 15                # most re-fetches per search job (2 Dec: was 60, it slowed the run)
 
 
 def li_description(job_id):
     """The job text from LinkedIn's public job card, when JobSpy returned none (LinkedIn was busy). '' if still missing."""
-    if not job_id or not str(job_id).isdigit() or DESC_STATS["missing"] > DESC_REFETCH_MAX:
+    # One quick try, no waiting (2 Dec). LinkedIn busy 3 times in a row: stop trying for this search job.
+    if not job_id or not str(job_id).isdigit() or DESC_STATS["tried"] >= DESC_REFETCH_MAX or DESC_STATS["busy_row"] >= 3:
         return ""
-    for attempt in range(3):
-        try:
-            r = requests.get(f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{job_id}", headers=UA, timeout=20)
-            if r.status_code == 200:
-                m = re.search(r'show-more-less-html__markup[^>]*>(.*?)</div>', r.text, re.S)
-                body = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(1))).strip() if m else ""
-                body = body.replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", '"')
-                if body:
-                    DESC_STATS["refetched"] += 1
-                return body
-            if r.status_code != 429:
-                return ""
-        except Exception:
-            pass
-        time.sleep(15 * (attempt + 1))                # LinkedIn busy: wait, then try again
+    DESC_STATS["tried"] += 1
+    try:
+        r = requests.get(f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{job_id}", headers=UA, timeout=15)
+        if r.status_code == 429:
+            DESC_STATS["busy_row"] += 1
+            return ""
+        DESC_STATS["busy_row"] = 0
+        if r.status_code == 200:
+            m = re.search(r'show-more-less-html__markup[^>]*>(.*?)</div>', r.text, re.S)
+            body = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(1))).strip() if m else ""
+            body = body.replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", '"')
+            if body:
+                DESC_STATS["refetched"] += 1
+            return body
+    except Exception:
+        pass
     return ""
 
 
