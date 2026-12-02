@@ -624,7 +624,8 @@ STATE_LOCK_RE = re.compile(r"\b(?:open to|only|accepting|considering) (?:candida
 NOT_A_HIRE_TITLE_RE = re.compile(r"commission|\bprovision\b|training provided|co-?founder|\bequity\b|\bpartner\b(?! (?:success|marketing|manager|"
                                  r"relations|account))|paid (?:data )?task|data task|representative needed|\bcloser\b|"
                                  r"high[- ]ticket|financial (?:professional|advisor|representative)|insurance (?:agent|producer)|"
-                                 r"no licen[sc]e|licen[sc]e to start|(?:business|income|career) opportunity|^apply now\b|scholarships?",
+                                 r"no licen[sc]e|licen[sc]e to start|(?:business|income|career) opportunity|professional development[^|]{0,40}consultant|"
+                                 r"client engagement consultant|^apply now\b|scholarships?",
                                  re.I)
 NOT_A_HIRE_DESC_RE = re.compile(r"commission[- ]only|commission[- ]based|100% commission|straight commission|"
                                 r"equity[- ]only|unpaid|no base (?:pay|salary)|uncapped commission|independent business opportunity|"
@@ -1784,8 +1785,10 @@ def search(term, n, location, remote=False, cat_name=""):
                     df["date_posted"] = df["date_posted"].apply(lambda v: today if not text(v).strip() else v)
                 frames.append(df)
             print(f"  {site} | {term}{' | remote filter' if remote else ''}: {0 if df is None else len(df)} jobs")
+            count_site(site, 0 if df is None else len(df))
         except Exception as e:
             print(f"  {site} | {term}: failed ({e})")
+            count_site(site, failed=True)
         finally:
             time.sleep(random.uniform(8, 15) if site == "linkedin" else 3)   # look like normal traffic to LinkedIn
     # beBee and the direct SimplyHired page reader are switched off (SimplyHired now comes through Apify)
@@ -1851,6 +1854,13 @@ def ghl_extra_sites(term):
 
 
 REMOTE_FILTER_IDS = set()
+SITE_COUNTS = {}                 # from 2 Dec: jobs each site returned / failed searches, shown in the daily summary
+
+
+def count_site(site, jobs=0, failed=False):
+    c = SITE_COUNTS.setdefault(SOURCE_LABELS.get(site, site), {"jobs": 0, "failed": 0})
+    c["jobs"] += jobs
+    c["failed"] += 1 if failed else 0
 SKIPPED = []                     # remote jobs we dropped, with the reason (shown in the daily Skipped tab)
 
 
@@ -1925,7 +1935,17 @@ def simplyhired_ghl():
     try:
         status, items = apify_items(SH_ACTOR, body, SH_BUDGET_USD)
     except Exception as e:
-        SH_STATS["status"] = f"Apify failed ({e})"
+        status, items = f"error: {str(e)[:60]}", []
+    first = status
+    if status != "SUCCEEDED" or not items:          # from 2 Dec: free Apify plans have no residential proxy: try again
+        body["proxy"] = {"useApifyProxy": True}     # with Apify's standard proxy, same small cost cap
+        try:
+            status, items = apify_items(SH_ACTOR, body, SH_BUDGET_USD)
+        except Exception as e:
+            status, items = f"error: {str(e)[:60]}", []
+        SH_STATS["fallback"] = f"residential proxy: {first}; standard proxy: {status}, {len(items)} jobs"
+    if not items:
+        SH_STATS["status"] = f"no jobs ({SH_STATS.get('fallback', status)})"
         print(f"  SimplyHired | gohighlevel: {SH_STATS}")
         return None
     cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=SH_DAYS)).strftime("%Y-%m-%d")
@@ -1956,7 +1976,8 @@ def simplyhired_ghl():
                      "date_posted": posted or dt.datetime.now(PKT).strftime("%Y-%m-%d"),
                      "company_url": "", "company_url_direct": str(j.get("employerHomepage") or ""),
                      "is_remote": True, "company_industry": "", "company_num_employees": ""})
-    SH_STATS["status"] = "ok" if status == "SUCCEEDED" else f"Apify run {status or 'unknown'}"
+    SH_STATS["status"] = ("ok" if status == "SUCCEEDED" else f"Apify run {status or 'unknown'}") + \
+        (" (standard proxy)" if SH_STATS.get("fallback") else "")
     print(f"  SimplyHired | gohighlevel (Remote only, last {SH_DAYS} days, relevance, USA): "
           f"{len(rows)} jobs kept | {SH_STATS}")
     return pd.DataFrame(rows) if rows else None
@@ -2631,7 +2652,19 @@ def main():
         json.dump(leads, fh)
 
     sheet_leads = [{k: v for k, v in l.items() if k != "desc"} for l in leads]   # descriptions stay out of the Sheet
-    payload = {"token": TOKEN, "category": ", ".join(ran), "leads": sheet_leads,
+    sources = {k: dict(v) for k, v in SITE_COUNTS.items()}
+    if any(r.startswith("SimplyHired GHL") for r in ran):
+        sources["SimplyHired"] = {"note": f"{SH_STATS.get('status') or 'not run'}, {SH_STATS['listed']} listed"}
+    if any(r.startswith("Reddit GHL") for r in ran):
+        codes = REDDIT_STATS["status"]
+        blocked = codes and not any(str(k) in ("200", "rss 200") for k in codes)
+        sources["Reddit"] = {"note": ("blocked by Reddit " + str(codes)) if blocked else
+                             f"{REDDIT_STATS['named']} posts kept of {REDDIT_STATS['read']} read"}
+    if any(r.startswith("Remote Boards") for r in ran):
+        sources["Remote job boards"] = {"note": f"{len(checked)} jobs checked, {len(leads)} matches"}
+    if DESC_STATS["missing"]:
+        sources["LinkedIn job text"] = {"missing": DESC_STATS["missing"], "refetched": DESC_STATS["refetched"]}
+    payload = {"token": TOKEN, "category": ", ".join(ran), "leads": sheet_leads, "sources": sources,
               "checked": len(checked), "excluded": len(ex_agency),
               "excluded_big": len(ex_big), "excluded_lang": len(ex_lang),
               "excluded_incomplete": len(ex_incomplete), "excluded_location": len(ex_loc),
