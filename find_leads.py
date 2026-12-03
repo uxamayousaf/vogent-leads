@@ -87,9 +87,13 @@ HIGHLEVEL_OWN_RE = re.compile(r"^\s*(?:go\s?)?high\s?level(?:,? inc\.?)?\s*$|^\s
 INDEED_COUNTRY = {"United States": "USA", "Canada": "Canada", "United Kingdom": "UK", "Australia": "Australia",
                   "New Zealand": "New Zealand", "Ireland": "Ireland", "Singapore": "Singapore"}          # LinkedIn only (Indeed, ZipRecruiter and Google Jobs switched off)
 # From 27 Nov: the GoHighLevel searches also read these job sites, with the same strict checks as Indeed
-GHL_JOB_SITES = ["indeed", "google", "glassdoor", "zip_recruiter"]
+GHL_JOB_SITES = ["indeed"]           # 3 Dec: Google Jobs, Glassdoor and ZipRecruiter switched off (0 jobs for a week)
 STRICT_SITES = set(GHL_JOB_SITES)                    # the location alone never makes a job remote; must name GHL
-ZIP_COUNTRIES = {"United States", "Canada"}          # ZipRecruiter only lists US and Canadian jobs
+ZIP_COUNTRIES = {"United States", "Canada"}
+# From 3 Dec: Indeed also runs for these role groups (remote searches only), with the same strict remote check
+INDEED_CATEGORIES = {"CRM Automation", "AI Automation", "AI & Automation", "Tech Web & Mobile", "Tech QA & DevOps",
+                     "Tech AI & Data", "No-Code & CRM Tech"}
+INDEED_MORE_LOCATIONS = {"United States", "United Kingdom", "Canada", "Australia"}          # ZipRecruiter only lists US and Canadian jobs
 SOURCE_LABELS = {"linkedin": "LinkedIn", "indeed": "Indeed", "zip_recruiter": "ZipRecruiter", "google": "Google Jobs",
                  "glassdoor": "Glassdoor", "reddit": "Reddit",
                  "remotive": "Remotive", "remoteok": "Remote OK", "wwr": "We Work Remotely", "himalayas": "Himalayas",
@@ -144,7 +148,7 @@ CATEGORIES = {
     "Reddit GHL": {
         # Added 27 Nov: Reddit posts from businesses that need GoHighLevel help. Free, no account. Kept only when the
         # post names a company or website and a contact is found (LinkedIn page, website or email). Max 10 a day.
-        "enabled": True, "deep_results": 0, "normal_results": 0, "regions": ["USA"],
+        "enabled": False, "deep_results": 0, "normal_results": 0, "regions": ["USA"],    # 3 Dec: off, Reddit blocks GitHub
         "deep_searches": [], "searches": [], "must_mention": [],
     },
     "General Remote": {
@@ -1760,6 +1764,8 @@ def search(term, n, location, remote=False, cat_name=""):
     if cat_name == "CRM Automation" and term in GHL_SEARCH_TERMS and location in INDEED_COUNTRY:
         # from 27 Nov: Indeed, Google Jobs, Glassdoor and ZipRecruiter too, for the GoHighLevel searches only
         sites = ["linkedin"] + [s for s in GHL_JOB_SITES if s != "zip_recruiter" or location in ZIP_COUNTRIES]
+    elif cat_name in INDEED_CATEGORIES and remote and location in INDEED_MORE_LOCATIONS:
+        sites = ["linkedin", "indeed"]                 # from 3 Dec: Indeed for more roles
     for site in sites:
         try:
             kw = dict(site_name=[site], search_term=term, location=location, results_wanted=n,
@@ -1780,6 +1786,7 @@ def search(term, n, location, remote=False, cat_name=""):
             if df is not None and len(df):
                 df = df.copy()
                 df["site"] = site
+                df["ghl_term"] = term in GHL_SEARCH_TERMS       # Indeed rows from a GHL search must name GHL
                 if site == "google" and "date_posted" in df.columns:   # Google Jobs searched "since yesterday"
                     today = dt.datetime.now(PKT).strftime("%Y-%m-%d")
                     df["date_posted"] = df["date_posted"].apply(lambda v: today if not text(v).strip() else v)
@@ -1883,7 +1890,7 @@ def skip_note(row, title, desc, company, cat_name, reason, remote_pass=False, si
                     "source": SOURCE_LABELS.get(text(row.get("site")) or "linkedin", "LinkedIn")})
 SH_DAYS = 7
 SH_ACTOR = "abotapi~simplyhired-com-scraper"     # Apify scraper (SimplyHired blocks direct visits from GitHub)
-SH_BUDGET_USD = 0.05                             # SimplyHired's own daily Apify limit (Upwork keeps its $0.30)
+SH_BUDGET_USD = 0.07                             # SimplyHired's own daily Apify limit (3 Dec: test at $0.07; Upwork $0.15)
 SH_MAX_LISTINGS = 200
 APIFY_TOKEN = os.environ.get("APIFY_TOKEN", "").strip()
 SH_STATS = {"listed": 0, "too_old": 0, "not_remote": 0, "sponsored": 0, "status": ""}
@@ -1904,9 +1911,13 @@ def sh_date(value):
 def apify_items(actor, body, cost_cap):
     """Runs an Apify scraper (never above cost_cap dollars) and returns its results."""
     base = "https://api.apify.com/v2"
-    run = requests.post(f"{base}/acts/{actor}/runs",
-                        params={"token": APIFY_TOKEN, "maxTotalChargeUsd": round(cost_cap, 2)},
-                        json=body, timeout=60).json()["data"]
+    resp = requests.post(f"{base}/acts/{actor}/runs",
+                         params={"token": APIFY_TOKEN, "maxTotalChargeUsd": round(cost_cap, 2)},
+                         json=body, timeout=60).json()
+    if "data" not in resp:                                # Apify refused to start: keep its own reason (3 Dec)
+        err = resp.get("error") or {}
+        raise Exception(f"Apify refused: {err.get('type', '')} {err.get('message', str(resp))}".strip()[:200])
+    run = resp["data"]
     status = ""
     for _ in range(60):                                   # wait up to ~10 minutes
         time.sleep(10)
@@ -1935,17 +1946,10 @@ def simplyhired_ghl():
     try:
         status, items = apify_items(SH_ACTOR, body, SH_BUDGET_USD)
     except Exception as e:
-        status, items = f"error: {str(e)[:60]}", []
-    first = status
-    if status != "SUCCEEDED" or not items:          # from 2 Dec: free Apify plans have no residential proxy: try again
-        body["proxy"] = {"useApifyProxy": True}     # with Apify's standard proxy, same small cost cap
-        try:
-            status, items = apify_items(SH_ACTOR, body, SH_BUDGET_USD)
-        except Exception as e:
-            status, items = f"error: {str(e)[:60]}", []
-        SH_STATS["fallback"] = f"residential proxy: {first}; standard proxy: {status}, {len(items)} jobs"
+        status, items = f"error: {str(e)[:200]}", []
+    # (3 Dec) no standard-proxy retry: this scraper rejects datacenter IPs, so it only cost a second start
     if not items:
-        SH_STATS["status"] = f"no jobs ({SH_STATS.get('fallback', status)})"
+        SH_STATS["status"] = f"no jobs ({status})"
         print(f"  SimplyHired | gohighlevel: {SH_STATS}")
         return None
     cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=SH_DAYS)).strftime("%Y-%m-%d")
@@ -1976,8 +1980,7 @@ def simplyhired_ghl():
                      "date_posted": posted or dt.datetime.now(PKT).strftime("%Y-%m-%d"),
                      "company_url": "", "company_url_direct": str(j.get("employerHomepage") or ""),
                      "is_remote": True, "company_industry": "", "company_num_employees": ""})
-    SH_STATS["status"] = ("ok" if status == "SUCCEEDED" else f"Apify run {status or 'unknown'}") + \
-        (" (standard proxy)" if SH_STATS.get("fallback") else "")
+    SH_STATS["status"] = "ok" if status == "SUCCEEDED" else f"Apify run {status or 'unknown'}"
     print(f"  SimplyHired | gohighlevel (Remote only, last {SH_DAYS} days, relevance, USA): "
           f"{len(rows)} jobs kept | {SH_STATS}")
     return pd.DataFrame(rows) if rows else None
@@ -2420,11 +2423,9 @@ def main():
                             continue                                     # HighLevel's own job ads (far too big)
                         checked.add(key)
                         desc = text(row.get("description"))
-                        no_desc = False
-                        if on_li_site(row) and len(desc.strip()) < 100:     # from 30 Nov: LinkedIn sent no job text
+                        no_desc = on_li_site(row) and len(desc.strip()) < 100   # LinkedIn sent no job text (30 Nov)
+                        if no_desc:
                             DESC_STATS["missing"] += 1
-                            desc = li_description(job_id_of(row)) or desc
-                            no_desc = len(desc.strip()) < 100           # still none: never pitched blind
                         if re.search(r"intern", text(row.get("job_type")), re.I):
                             ex_role.add(key)
                             continue                                     # internships (employment type)
@@ -2472,9 +2473,14 @@ def main():
                             ex_role.add(key)
                             skip_note(row, title, desc, company, cat_name, "AI gig marketplace / contributor gig", remote_pass)
                             continue
-                        if text(row.get("site")) in STRICT_SITES and not GHL_RE.search(title + " " + desc):
+                        if text(row.get("site")) in STRICT_SITES and str(row.get("ghl_term")) == "True" and \
+                                not GHL_RE.search(title + " " + desc):
                             ex_role.add(key)
-                            continue                                     # Indeed, Google, Glassdoor, Zip: genuine GHL posts only
+                            continue                                     # Indeed from a GHL search: genuine GHL posts only
+                        if text(row.get("site")) in STRICT_SITES and str(row.get("ghl_term")) != "True" and \
+                                decide_work(row, title, desc, "", False) != "Remote":
+                            ex_role.add(key)
+                            continue                                     # Indeed, other roles (3 Dec): clearly remote only
                         if text(row.get("site")) not in ({"linkedin", "", "reddit"} | STRICT_SITES) and not sh_cat and \
                                 not (CRM_TITLE_RE.search(title) or GHL_RE.search(title)) and \
                                 not (text(row.get("site")) in BOARD_SITES and (TECH_TITLE_RE.search(title) or
@@ -2488,6 +2494,16 @@ def main():
                         co_key = re.sub(r"\W+", "", company.lower())
                         if co_key in companies_today:
                             continue                                     # one row per company per day
+                        # From 3 Dec: re-fetch missing job text here, after the title checks, and only for posts that look
+                        # remote (LinkedIn's remote filter, or "remote" in the title or location): the 15 tries go to real leads
+                        if no_desc and (remote_pass or job_id_of(row) in REMOTE_FILTER_IDS or
+                                        "remote" in (title + " " + text(row.get("location"))).lower()):
+                            fetched = li_description(job_id_of(row))
+                            if len(fetched.strip()) >= 100:
+                                desc, no_desc = fetched, False
+                                if NOT_A_HIRE_DESC_RE.search(desc) or AI_GIG_DESC_RE.search(desc):
+                                    ex_role.add(key)
+                                    continue                             # the text shows it is not a real hire
                         if title_not_english(title) or not is_english(desc) or needs_other_language(desc):
                             ex_lang.add(key)
                             continue
