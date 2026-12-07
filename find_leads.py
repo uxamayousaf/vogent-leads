@@ -437,7 +437,10 @@ AGENCY_BLOCKLIST = [
     "hire overseas", "remote staff", "outsource", "upwork", "fiverr",
     "teleperformance", "concentrix", "alorica", "ttec", "sitel", "foundever",
     "hays", "reed", "michael page", "page group", "talution", "presales collective", "people force", "proxify",
+    "crowdplat", "appen", "lionbridge",                     # 7 Dec: crowdsourced gig platforms
 ]
+EOR_NAMES = {"gp", "globalizationpartners", "deel", "oysterhr", "oyster", "papayaglobal", "velocityglobal", "multiplier",
+             "remotecom", "atlashxm", "safeguardglobal", "globalization"}
 AGENCY_NAME_WORDS = [
     "staffing", "recruit", "talent", "placement", "workforce", "personnel",
     "headhunt", "executive search", "4rec", "recruitment",
@@ -628,7 +631,7 @@ STATE_LOCK_RE = re.compile(r"\b(?:open to|only|accepting|considering) (?:candida
 NOT_A_HIRE_TITLE_RE = re.compile(r"commission|\bprovision\b|training provided|co-?founder|\bequity\b|\bpartner\b(?! (?:success|marketing|manager|"
                                  r"relations|account))|paid (?:data )?task|data task|representative needed|\bcloser\b|"
                                  r"high[- ]ticket|financial (?:professional|advisor|representative)|insurance (?:agent|producer)|"
-                                 r"no licen[sc]e|licen[sc]e to start|(?:business|income|career) opportunity|professional development[^|]{0,40}consultant|"
+                                 r"no licen[sc]e|licen[sc]e to start|(?:business|income|career) opportunity|\b(?:agency|business) owner\b|professional development[^|]{0,40}consultant|"
                                  r"client engagement consultant|^apply now\b|scholarships?",
                                  re.I)
 NOT_A_HIRE_DESC_RE = re.compile(r"commission[- ]only|commission[- ]based|100% commission|straight commission|"
@@ -673,7 +676,8 @@ HARD_LOCAL_TITLE_RE = re.compile(r"american accent|\bw-?2\b|\benterprise\b|\breg
                                  r"top secret|\bts/sci\b|security cleared|\bclearance\b|\btutors?\b|\btutoring\b|research contributor|desktop support|"
                                  r"\bai research(?! (?:engineer|scientist))|research consultant|\bai\b[^|]{0,40}\b(?:evaluator|rater)\b|"
                                  r"interpreter|translator|\bbilingual\b|\bplc\b|\bscada\b|industrial controls|controls (?:engineer|technician)|"
-                                 r"drone (?:operator|pilot)|insurance broker|unit trust|capacity building officer|financial planner|travel (?:consultant|agent|advisor)|"
+                                 r"drone (?:operator|pilot)|insurance broker|unit trust|capacity building officer|"
+                                 r"electrical (?:and|&) instrumentation|\be&i\b|ultrasonic|non[- ]destructive|\bndt\b|financial planner|travel (?:consultant|agent|advisor)|"
                                  r"cruise (?:consultant|specialist|expert)|\btraders?\b|real estate agent|\brealtors?\b|estate agent|"
                                  r"letting agent|legal executive|\bsolicitors?\b|\bbarristers?\b|conveyancer|\bcac\b|\bactors?\b|\bactress(?:es)?\b|\bfield service\b|\bplumbers?\b|\belectricians?\b|\bhvac tech|\bcarpenters?\b|\bwelders?\b|"
                                  r"\bmechanics?\b|\broofers?\b|\breporters?\b|\bjournalists?\b|\bcorrespondents?\b", re.I)
@@ -1044,6 +1048,8 @@ def is_agency(company, industry, desc, title=""):
         return True
     if any(re.search(r"\b" + re.escape(b) + r"\b", c) for b in AGENCY_BLOCKLIST):
         return True
+    if re.sub(r"[^a-z0-9]", "", re.sub(r"[,.]?\s+(?:inc|llc|ltd|corp|co)\.?$", "", c)) in EOR_NAMES:
+        return True                              # employer-of-record platforms: big, and competitors (7 Dec)
     if re.search(r"^hire|\bhire", c):                 # "Hirevantis", "HireQuest": recruiters
         return True
     if re.search(r"\bpeople(?: group| ltd| limited| pty(?: ltd)?| inc| llc| co)?\.?$", c):
@@ -1182,6 +1188,7 @@ def best_category(title, category):
 
 OTHER_BLOCK_RE = re.compile(r"\b(account executives?|sales representatives?|sales reps?|sales associates?|"
                             r"account manager|controller|sales agents?|membership sales|business develope?ment executive|"
+                            r"sales (?:&|and) [a-z]+ (?:representatives?|reps?)|acquisitions? (?:representatives?|reps?|specialists?)|"
                             r"immigration (?:officer|consultant|adviser|advisor)|visa (?:officer|consultant)|migration agent|"
                             r"founding|business development executive|sales executive|salesperson|salespeople|"
                             r"salesm[ae]n|saleswom[ae]n|"
