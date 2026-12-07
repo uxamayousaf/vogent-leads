@@ -180,7 +180,7 @@ def skip_reason(l):
     size_min = l.get("size_min")
     if size_min is not None and size_min > max_size(l):
         return f"More than {max_size(l)} staff ({l.get('size')})"
-    if size_min is None and not ("GHL" in str(l.get("priority") or "") or l.get("worldwide") or l.get("tiny_clue")):
+    if size_min is None and not re.search(r"GHL|HubSpot", str(l.get("priority") or "")) and str(l.get("site") or "") != "indeed":
         return "Company size unknown (no small-business signal)"
     return "Not eligible"
 
@@ -235,8 +235,9 @@ def eligible(l):
         return False
     if is_nonprofit(l) or norm(l.get("company")) in ("confidential", "confidentialcompany", "stealth", "stealthstartup"):
         return False                       # nonprofits, associations, credit unions, hidden company names
-    if size_min is None and not re.search(r"GHL|HubSpot", str(l.get("priority") or "")):
-        return False                       # unknown size only when the post names GHL or HubSpot (stops big brands)
+    if size_min is None and not re.search(r"GHL|HubSpot", str(l.get("priority") or "")) and \
+            str(l.get("site") or "") != "indeed":
+        return False                       # unknown size: GHL / HubSpot posts, or Indeed (7 Dec; max 20 a day in total)
     return all(str(l.get(k) or "").strip() for k in ("company", "title", "url"))
 
 
@@ -1605,7 +1606,7 @@ def main():
             break
         if l.get("size_min") is None:
             if unknown_n >= UNKNOWN_SIZE_MAX:
-                note_skip(l, "Unknown-size limit (10 a day) reached")
+                note_skip(l, "Unknown-size limit (20 a day) reached")
                 continue
             unknown_n += 1
         email, kind = pre_email.get(i, ("", "")) if emailed < cap else ("", "")
