@@ -693,12 +693,17 @@ DEALER_NAME_RE = re.compile(r"\b(?:subaru|toyota|honda|nissan|hyundai|mazda|chev
                             r"mercedes[- ]benz|cdjr)\b|\bauto (?:group|mall|plaza)\b|\bmotors\b", re.I)
 
 # Scam-style or junk posts (home-based travel booking, "No Experience Needed", event recruiting ads)
-JUNK_COMPANIES = {"dreamscape", "premierdestinationgroup", "torentify"}
+JUNK_COMPANIES = {"dreamscape", "premierdestinationgroup", "torentify",
+                 # From 9 Dec: placeholder company names, not real employers
+                 "retired", "selfemployed", "freelance", "freelancer", "confidential", "stealth", "stealthstartup",
+                 "unemployed", "student", "na", "none", "private", "independent"}
 JUNK_TITLE_RE = re.compile(r"no experience (?:needed|required|necessary)|vacation booking|help us grow our|join our (?:talent )?(?:network|community|pool)|"
                            r"talent (?:network|pool|community)\b|management trainee|travel associate|let[\u2019']?s (?:connect|meet) at|meet us at|"
                            r"visit (?:us|our booth) at|career fair|job fair|hiring event|travel bookings?\b|"
                            r"data entry[^|]*(?:work from home|\bwfh\b)|build (?:a|your) schedule|schedule that works|"
-                           r"^(?:work from home|wfh) and\b|^apply now\b|scholarships|grants closing", re.I)
+                           r"^(?:work from home|wfh) and\b|^apply now\b|scholarships|grants closing|"
+                           r"^online entry[- ]level\b|\b(?:football|soccer|sports?|cricket|rugby|basketball) (?:writers?|bloggers?)\b|"
+                           r"\b(?:illustration|illustrators?|artists?|talent|literary) agents?\b", re.I)
 TITLE_TAG_RE = re.compile(r"^(?:100%\s*|fully\s+)?(?:remote|online|virtual|work from home|wfh)(?:\s*\(.*\))?$|"
                           r"^entry[- ]level$|^(?:part|full)[- ]time$|^hiring (?:now|immediately)$|^immediate start$|"
                           r"^flexible (?:hours|schedule)$|^weekly pay$|^no experience.*$", re.I)
@@ -1030,6 +1035,8 @@ def is_agency(company, industry, desc, title=""):
     c, ind, d = company.lower(), industry.lower(), desc.lower()
     if VA_TITLE_RE.search(title) and (VA_AGENCY_NAME_RE.search(company) or VA_AGENCY_DESC_RE.search(desc)):
         return True                              # VA / EA roles: direct hires only
+    if IT_STAFFING_NAME_RE.search(company) and re.search(r"\bsap\b|\bs/?4 ?hana\b", title, re.I):
+        return True                                    # From 9 Dec: SAP roles at consultancies are IT staffing
     if IT_STAFFING_NAME_RE.search(company) and re.search(r"consultant|developer|engineer|architect", title, re.I):
         return True                              # IT services firm placing someone at its client
     if RECRUITER_DESC_RE.search(desc):
@@ -1280,12 +1287,19 @@ def crm_manager_title(title, category):
     return not is_senior(re.sub(r"\bmanagers?\b", "", title, flags=re.I))
 
 
+FOREIGN_TITLE_RE = re.compile(r"\u00b7(?:rice|euse|e|ne|in|innen)\b|\(e\)|\b(?:pour|avec|chez|formateur|formatrice|"
+                              r"charg[ée]e? de|responsable|en ligne|t[ée]l[ée]travail|mitarbeiter|teletrabajo|para|"
+                              r"medewerker|vakantiewerk)\b", re.I)                  # German "(m/w/d)" titles are kept (Skoobe replied)
+
+
 def title_not_english(title):
     """Catches titles like 'Intégrateur(trice) web' or 'German and English Speaking'."""
     if re.search(r"[\u0400-\u04FF\u0590-\u06FF\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]", title):
         return True                                    # Chinese, Japanese, Korean, Arabic, Hebrew, Cyrillic, Thai titles
     if needs_other_language(title) or LANG_RE.search(title):
         return True
+    if FOREIGN_TITLE_RE.search(title):
+        return True                                    # From 9 Dec: "Formateur·rice FLE pour adultes en ligne"
     words = re.findall(r"[^\W\d_]+", title)
     if len(words) >= 3 and re.search(r"[À-ÿ]", title):
         try:
