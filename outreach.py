@@ -494,8 +494,8 @@ def _old_linkedin_company_url(company):
 UPWORK_ENABLED = True
 UPWORK_ACTOR = "flash_mage~upwork"
 UPWORK_QUERIES = ["GoHighLevel", "HighLevel", "GHL"]   # Upwork: GoHighLevel jobs only
-UPWORK_LIMIT = 45                        # newest GHL jobs checked per day (about $0.15; fits Apify's free $5 a month)
-UPWORK_COST_CAP_USD = 0.15
+UPWORK_LIMIT = 90                        # newest GHL jobs checked per day (11 Dec: was 45; about $0.30)
+UPWORK_COST_CAP_USD = 0.30
 RECONTACT_DAYS = 45                      # from 27 Nov: a company that posts a NEW job 45+ days after we contacted it
                                          # can be contacted again (never after a reply, opt-out or bounce)
 UPWORK_RECONTACT_DAYS = 30               # a past Upwork client posting a NEW GHL job after 30+ days is contacted again
@@ -664,6 +664,44 @@ def commission_heavy(desc):
 
 
 UPWORK_STATS = {"checked": 0, "named": 0, "new": 0}
+UPWORK_HIDDEN = []       # 11 Dec: real GHL jobs not queued (no client name ...), shown on the Leads tab with the reason
+UPWORK_COUNTRY = {"United States": "USA", "USA": "USA", "Canada": "Canada", "United Kingdom": "UK", "UK": "UK",
+                  "Australia": "Australia", "New Zealand": "New Zealand", "Ireland": "Ireland", "Singapore": "Singapore",
+                  "Malaysia": "Malaysia", "Netherlands": "Netherlands", "Germany": "Germany", "Sweden": "Sweden",
+                  "Denmark": "Denmark"}
+
+
+def upwork_skill_tags(it):
+    """The job's skills list (Upwork 'skills' chips), wherever the scraper puts them."""
+    out = []
+    def walk(x, key=""):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k in ("prefLabel", "name", "label") and isinstance(v, str) and "skill" in key.lower():
+                    out.append(v)
+                walk(v, k if "skill" in k.lower() else key)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v, key)
+        elif isinstance(x, str) and "skill" in key.lower():
+            out.append(x)
+    walk(it)
+    return out
+
+
+def upwork_hidden_leads():
+    """Leads-tab rows for real GHL Upwork jobs that were not queued, so nothing is hidden (11 Dec)."""
+    out, seen = [], set()
+    for h in UPWORK_HIDDEN:
+        key = upwork_job_key(h["url"])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"id": "UPHIDE|" + key, "title": h["title"], "url": h["url"], "company": "Upwork client",
+                    "company_url": h["url"], "priority": "⭐ GHL", "source": "Upwork", "region": h["region"],
+                    "size": "Unknown", "role": "GoHighLevel", "no_messages": True, "category": "CRM Automation",
+                    "work_type": "Remote", "skills": "", "notes": "Not queued: Upwork, " + h["reason"]})
+    return out
 
 
 def upwork_link(it):
@@ -681,8 +719,9 @@ def upwork_link(it):
 def upwork_leads(today, start_rank):
     if not (UPWORK_ENABLED and APIFY_TOKEN):
         return []
+    # 11 Dec: any client country (was US / Canada only). Still hourly, ongoing jobs only.
     body = {"query": UPWORK_QUERIES, "limit": UPWORK_LIMIT, "sort": "newest", "hourly": True, "fixed": False,
-            "project_length": ["ongoing"], "location_subregions": ["Northern America"]}
+            "project_length": ["ongoing"]}
     try:
         items = apify_run_actor(UPWORK_ACTOR, body, UPWORK_COST_CAP_USD)
     except Exception as e:
@@ -693,37 +732,41 @@ def upwork_leads(today, start_rank):
     for it in items:
         desc = str(get_path(it, "data.opening.description", "") or "")
         country = str(get_path(it, "buyer.location.country", "") or "")
-        region = "USA" if country in ("USA", "United States") else ("Canada" if country == "Canada" else "")
+        region = UPWORK_COUNTRY.get(country, country) or "Unknown"     # 11 Dec: every country
         size = get_path(it, "buyer.company.profile.size")
         spent = get_path(it, "buyer.stats.totalCharges.amount", 0) or 0
         verified = get_path(it, "buyer.isPaymentMethodVerified", True)
-        if not UPWORK_GHL_RE.search(str(it.get("title") or "") + " " + desc[:400]):
+        if not UPWORK_GHL_RE.search(str(it.get("title") or "") + " " + desc + " " + " ".join(upwork_skill_tags(it))):
             drop["not_ghl"] = drop.get("not_ghl", 0) + 1
-            continue                     # Upwork: GoHighLevel jobs only (title or the start of the post)
+            continue                     # Upwork: GoHighLevel jobs only (11 Dec: title, the WHOLE post or its skills list)
+        title = str(it.get("title") or "")
+        hidden = lambda why: UPWORK_HIDDEN.append({"title": title or "GoHighLevel job", "url": upwork_link(it),
+                                                   "region": region, "reason": why, "desc": desc})
         if not verified:
             drop["not_verified"] += 1
+            hidden("payment method not verified")
             continue                     # payment method verified (new clients with $0 spent are fine)
         name, website = client_name(desc, it.get("title") or ""), ""
         if not name:
             name, website = client_from_domain(desc)       # website or email domain in the post
-        title = str(it.get("title") or "")
         # Senior / Lead / Manager titles are allowed on Upwork (remote by nature)
-        if not region:
-            drop["not_us"] += 1
-            continue
         if not (desc and name):
             drop["no_name"] += 1
+            hidden("client name not in the post")
             continue                                       # we can only reach clients we can name
         if commission_heavy(desc):
             drop["commission"] += 1
+            hidden("commission-heavy pay")
             continue
         if not CRM_UPWORK_TITLE.search(title) and re.search(
                 r"\b(?:senior|sr\.?|lead|head|director|vp|chief|principal|manager|strategist|\bgm\b|"
                 r"general manager|account executive|sales rep|sales representative|fractional)\b", title, re.I):
             drop["wrong_role"] = drop.get("wrong_role", 0) + 1
+            hidden("senior / sales title")
             continue                       # non-GHL Upwork jobs follow the same title rules as LinkedIn
         if isinstance(size, (int, float)) and size > MAX_COMPANY_SIZE:
             drop["big"] += 1
+            hidden(f"company too big ({int(size)} staff)")
             continue
         if norm(name) in seen:
             drop["duplicate"] += 1
@@ -1426,7 +1469,7 @@ def b_linkedin(lead, first, role=None, skills=None):
     first = fix_case(first)
     role = role or msg_role(lead)
     company = clean_company(lead["company"])
-    hours = HOURS.get(lead.get("region"), "US hours")
+    hours = HOURS.get(lead.get("region")) or ("your hours" if lead.get("region") not in ("", None) else "US hours")
     hi = f"Hi {first}," if first else "Hi,"
     note = f"{hi} saw {company} is hiring {article(role)}. I have {b_candidate(lead, skills)} who could be a fit" \
            f"{like_yours(lead)}. Would be good to connect!"
@@ -1467,7 +1510,7 @@ def b_email(lead, email, kind, first=""):
     company = clean_company(lead["company"])
     role = msg_role(lead)
     hi = greeting(email, kind, company, first)
-    hours = HOURS.get(lead.get("region"), "US hours")
+    hours = HOURS.get(lead.get("region")) or ("your hours" if lead.get("region") not in ("", None) else "US hours")
     subject = f"{role} candidate for {company}" if len(role) <= 40 and len(company) <= 40 else \
         f"Candidate for your open role at {company}"
     ly = like_yours(lead)
@@ -1534,6 +1577,10 @@ def main():
             note_skip(l, "Already contacted before")
     # ----- Upwork first: it gets the Apify budget before LinkedIn founders -----
     up = upwork_leads(today, 0)
+    hidden_up = upwork_hidden_leads()
+    if hidden_up:                                    # 11 Dec: shown on the Leads tab before the summary email goes out
+        print("Upwork GHL jobs shown on the Leads tab (not queued):", len(hidden_up),
+              post({"category": "Upwork GHL (not queued)", "leads": hidden_up})[:120])
     upwork_spent = 0.01 + 0.003 * UPWORK_STATS["checked"] if UPWORK_ENABLED and APIFY_TOKEN else 0
 
     # A company found on Upwork and on SimplyHired or LinkedIn gets one row only (the Upwork row, at the top)
@@ -1742,7 +1789,7 @@ def main():
                                    "emails": emailed,
                                    "upwork": f'{UPWORK_STATS["checked"]} checked · {UPWORK_STATS.get("no_name", 0)} no name · '
                                              f'{UPWORK_STATS.get("not_verified", 0)} unverified · '
-                                             f'{UPWORK_STATS.get("not_us", 0)} not US/Canada · '
+                                             f'{len(UPWORK_HIDDEN)} shown on Leads tab · '
                                              f'{UPWORK_STATS.get("commission", 0)} commission · '
                                              f'{UPWORK_STATS.get("big", 0)} too big · '
                                              f'{UPWORK_STATS.get("not_ghl", 0)} not GHL · '
